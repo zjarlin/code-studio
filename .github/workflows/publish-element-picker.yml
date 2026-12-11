@@ -1,0 +1,60 @@
+# 临时引导：用仓库 secret NPM_TOKEN 发布 @zjarlin/element-picker@0.2.0。
+# 发布成功后删除本文件。
+name: Publish element-picker (bootstrap)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: zjarlin/studio
+          ref: main
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Stage package
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/pkg
+          mkdir -p /tmp/pkg
+          cp -r packages/common/infra-ui/element-picker/. /tmp/pkg/
+
+      - name: Build and test
+        working-directory: /tmp/pkg
+        run: |
+          set -euo pipefail
+          npm install --no-save --no-package-lock --no-audit --no-fund typescript@6.0.3 @types/node@24.19.4 vue@3.5.24
+          npx tsc --noEmit -p tsconfig.json
+          node --test opener/tests/extension.test.mjs
+          bun test tests/editor-target.test.mjs opener/tests/link-contract.test.mjs opener/tests/uri-args.test.mjs
+          node scripts/build.mjs
+
+      - name: Publish
+        working-directory: /tmp/pkg
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          if npm view "${name}@${version}" version >/dev/null 2>&1; then
+            echo "skip ${name}@${version}"
+            exit 0
+          fi
+          npm publish --access public
